@@ -1,3 +1,9 @@
+## Nguồn dữ liệu cho producer.py
+
+TwitterAPI.io đã ngừng hoạt động. Để dùng tìm kiếm trả phí của Blipbird, đặt `BIGDATA_BLIPBIRD_KEY` trong môi trường của producer. Khóa này được ưu tiên và chỉ gửi đến Blipbird. Bỏ biến này để trở về cấu hình `TWITTERAPI_IO_KEY` cũ.
+
+Kiểm tra khoảng ngày và các từ khóa trước khi chạy. Mỗi từ khóa và ngày tạo một truy vấn có thể gồm nhiều trang. Chi phí tính theo kết quả trả về, kể cả mức tối thiểu cho trang trống. Số tweet mục tiêu không phải giới hạn chi phí.
+
 # Chạy Docker Compose để khởi tạo các service của Kafka:
 docker-compose -f zk-single-kafka-single.yml up -d
 

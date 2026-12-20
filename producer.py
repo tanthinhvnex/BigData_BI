@@ -11,7 +11,9 @@ from kafka.errors import KafkaError, NoBrokersAvailable
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(levelname)s - %(message)s')
 
 # ---- Cấu hình API và Kafka ----
-API_ENDPOINT = "https://api.twitterapi.io/twitter/tweet/advanced_search"
+BLIPBIRD_KEY = getenv("BIGDATA_BLIPBIRD_KEY", "").strip()
+API_HOST = "https://api.blipbird.com" if BLIPBIRD_KEY else "https://api.twitterapi.io"
+API_ENDPOINT = f"{API_HOST}/twitter/tweet/advanced_search"
 KAFKA_BOOTSTRAP_SERVERS = 'localhost:9092'
 PAGE_DELAY_SECONDS = 1
 INTER_QUERY_DELAY_SECONDS = 30
@@ -73,9 +75,9 @@ except Exception as e:
 # ... (Phần còn lại của code giữ nguyên) ...
 try:
     # Sử dụng os.environ.get để tránh lỗi nếu biến không tồn tại
-    API_KEY = getenv("TWITTERAPI_IO_KEY")
+    API_KEY = BLIPBIRD_KEY or getenv("TWITTERAPI_IO_KEY")
     if not API_KEY:
-        raise ValueError("Biến môi trường TWITTERAPI_IO_KEY không được đặt hoặc trống.")
+        raise ValueError("Thiếu BIGDATA_BLIPBIRD_KEY hoặc TWITTERAPI_IO_KEY.")
 except ValueError as e:
     logging.error(f"Lỗi: {e}")
     exit(1)
@@ -107,12 +109,15 @@ except Exception as e:
 # ---- Hàm kết nối API ----
 # ... (Giữ nguyên) ...
 def make_api_request(params):
-    """Gửi yêu cầu đến twitterapi.io và trả về JSON"""
+    """Gửi yêu cầu tìm kiếm và trả về JSON"""
     headers = {'X-API-Key': API_KEY}
     logging.debug(f"Đang gửi yêu cầu tới {API_ENDPOINT} với params: {params}")
     try:
-        response = requests.get(API_ENDPOINT, headers=headers, params=params, timeout=60) # Timeout 60 giây
+        response = requests.get(API_ENDPOINT, headers=headers, params=params, timeout=60, allow_redirects=False) # Timeout 60 giây
         logging.debug(f"Trạng thái phản hồi: {response.status_code}")
+        if 300 <= response.status_code < 400 or response.status_code == 410:
+            # Dừng truy vấn này, không thử lại hoặc chuyển tiếp khóa API.
+            raise ValueError(f"HTTP {response.status_code}: dừng truy vấn")
         response.raise_for_status()  # Ném lỗi nếu status code là lỗi (>=400)
         return response.json()
     except requests.exceptions.Timeout:
@@ -191,6 +196,7 @@ def process_search_config(config, producer, target_count):
     logging.info("-" * 50)
 
     cursor = None
+    seen_cursors = set()
     collected_tweet_count = 0
     page_number = 0
     consecutive_api_errors = 0
@@ -254,6 +260,10 @@ def process_search_config(config, producer, target_count):
                     break
 
                 logging.info(f"\n--- Đợi {PAGE_DELAY_SECONDS} giây trước khi lấy trang tiếp theo cho '{keyword}'{query_date_info}... ---")
+                if not isinstance(cursor, str) or cursor in seen_cursors:
+                    logging.warning("Cursor không hợp lệ hoặc bị lặp, dừng phân trang.")
+                    break
+                seen_cursors.add(cursor)
                 time.sleep(PAGE_DELAY_SECONDS)
 
             else:
